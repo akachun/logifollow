@@ -17,6 +17,7 @@ a = Analysis(
         "edge_config",
         "edge_watcher",
         "tray_ui",
+        "autostart",
         "objc",
         "Foundation",
         "AppKit",

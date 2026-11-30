@@ -130,6 +130,11 @@ powershell -ExecutionPolicy Bypass -File .\install\windows-setup.ps1
 작업 스케줄러 등록에 권한이 걸리는 환경이면 **시작프로그램 폴더 방식으로
 자동 대체**된다. OneDrive 아래 폴더는 피하는 게 좋다 (온디맨드 동기화 때문).
 
+**exe(`LogiFollow-win-x64.exe`) 사용 시:** 트레이 메뉴의 **Windows 시작 시 자동 실행** 을
+체크한다 (기본 꺼짐, 관리자 권한 불필요). 로그온하면 트레이로 뜬다. exe 를 옮겼다면 새
+위치에서 한 번 실행하면 등록 경로가 갱신된다. 위 스크립트로 만든 예전 등록이 있으면
+삭제할지 물어본다.
+
 venv 를 만들고 hidapi 를 깔고, 대응표를 보여준 뒤 로그온 시 자동 실행되는
 작업을 등록한다. 해제는 `-Uninstall`.
 

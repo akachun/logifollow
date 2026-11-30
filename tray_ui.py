@@ -15,6 +15,8 @@ import subprocess
 import sys
 import threading
 
+import autostart
+
 EDGE_LABELS = (
     ("left", "왼쪽 경계"),
     ("right", "오른쪽 경계"),
@@ -364,6 +366,55 @@ def run_windows_tray(store, controller, stop_event, log_path=None, on_quit=None)
 
     nid_holder = [None]
     hwnd_holder = [None]
+    # 탐색기가 (다시) 준비되면 오는 메시지. 로그온 직후에는 아이콘 등록이
+    # 실패할 수 있어서 이때 다시 등록한다.
+    user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+    user32.RegisterWindowMessageW.restype = wintypes.UINT
+    taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+    user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+    user32.MessageBoxW.restype = ctypes.c_int
+
+    MB_YESNO = 0x00000004
+    MB_ICONWARNING = 0x00000030
+    MB_ICONQUESTION = 0x00000020
+    IDYES = 6
+
+    def toggle_autostart(hwnd):
+        try:
+            if autostart.is_enabled():
+                autostart.disable()
+                controller.out("[자동 실행] 해제했습니다.")
+                return
+            legacy = autostart.find_legacy()
+            if legacy:
+                listing = "\n".join(
+                    "- 작업 스케줄러: %s" % t if kind == "task" else "- %s" % t
+                    for kind, t in legacy
+                )
+                ans = user32.MessageBoxW(
+                    hwnd,
+                    "기존 자동 실행 등록이 있습니다.\n\n%s\n\n"
+                    "그대로 두면 중복 실행될 수 있습니다.\n"
+                    "기존 등록을 삭제하고 이 exe 로 바꿀까요?" % listing,
+                    "LogiFollow", MB_YESNO | MB_ICONQUESTION,
+                )
+                if ans != IDYES:
+                    return
+            # 새 등록이 성공한 뒤에 예전 것을 지운다
+            autostart.enable()
+            controller.out("[자동 실행] 등록했습니다: %s" % autostart.command())
+            failed = autostart.remove_legacy(legacy)
+            if failed:
+                names = ", ".join(t for _kind, t in failed)
+                controller.out("[자동 실행] 기존 등록 삭제 실패: %s" % names)
+                user32.MessageBoxW(
+                    hwnd, "자동 실행은 켰지만 기존 등록을 지우지 못했습니다.\n\n%s" % names,
+                    "LogiFollow", MB_ICONWARNING,
+                )
+        except OSError as e:
+            controller.out("[자동 실행] 변경 실패: %s" % e)
+            user32.MessageBoxW(hwnd, "자동 실행 설정을 바꾸지 못했습니다.\n\n%s" % e,
+                               "LogiFollow", MB_ICONWARNING)
 
     def update_tip():
         nid = nid_holder[0]
@@ -439,6 +490,13 @@ def run_windows_tray(store, controller, stop_event, log_path=None, on_quit=None)
 
         add_act(root, "시험 모드 (Dry-Run)", ("toggle_dry", None, None), checked=controller.dry_run)
         user32.AppendMenuW(root, MF_SEPARATOR, 0, None)
+        if autostart.is_supported():
+            try:
+                auto_on = autostart.is_enabled()
+            except OSError:
+                auto_on = False
+            add_act(root, "Windows 시작 시 자동 실행", ("toggle_autostart", None, None),
+                    checked=auto_on)
         add_act(root, "설정 파일 열기", ("open_config", None, None))
         if log_path and os.path.exists(log_path):
             add_act(root, "로그 파일 열기", ("open_log", None, None))
@@ -469,6 +527,8 @@ def run_windows_tray(store, controller, stop_event, log_path=None, on_quit=None)
             elif action == "open_config":
                 store.update_edge()
                 os.startfile(store.path)
+            elif action == "toggle_autostart":
+                toggle_autostart(hwnd)
             elif action == "open_log" and log_path:
                 os.startfile(log_path)
             elif action == "quit":
@@ -480,6 +540,10 @@ def run_windows_tray(store, controller, stop_event, log_path=None, on_quit=None)
             update_tip()
 
     def wndproc(hwnd, msg, wparam, lparam):
+        if taskbar_created and msg == taskbar_created:
+            if nid_holder[0]:
+                shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid_holder[0]))
+            return 0
         if msg == WM_TRAY:
             ev = lparam & 0xFFFF
             if ev in (WM_RBUTTONUP, WM_LBUTTONUP):

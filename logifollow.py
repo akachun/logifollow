@@ -835,9 +835,38 @@ def _cmd_edge(args):
     return 1
 
 
-def _start_follow_workers(args, has_usb, has_ble, ble_transport, stop_ev, controller):
+def _usb_supervisor(args, stop_ev, controller):
+    """리시버가 나타날 때까지 기다리고, 감시가 끝나면 다시 시작한다.
+
+    로그온 직후 자동 실행되면 USB 열거나 리시버 응답이 아직일 수 있다. 한 번만
+    확인하고 포기하면 트레이 아이콘만 뜨고 감시는 하지 않는 상태가 된다.
+    """
+    delay = 3.0
+    while not stop_ev.is_set():
+        if _has_usb_receiver():
+            started = time.monotonic()
+            try:
+                cmd_follow(args, stop_ev, controller)
+            except Exception as e:
+                out("%s  USB 감시 오류(%s). 다시 시작합니다." % (ts(), e))
+            # 한동안 잘 돌다 끊긴 것이면 빠르게, 바로 실패하면 점점 천천히
+            delay = 3.0 if time.monotonic() - started > 60 else min(delay * 2, 30.0)
+        else:
+            delay = 3.0
+        stop_ev.wait(delay)
+
+
+def _start_follow_workers(args, has_usb, has_ble, ble_transport, stop_ev, controller,
+                          wait_usb=False):
     threads = []
-    if args.mode in ("auto", "usb") and has_usb:
+    if args.mode in ("auto", "usb") and wait_usb and hid is not None:
+        t = threading.Thread(
+            target=_usb_supervisor, args=(args, stop_ev, controller),
+            name="follow-usb", daemon=True,
+        )
+        t.start()
+        threads.append(t)
+    elif args.mode in ("auto", "usb") and has_usb:
         t = threading.Thread(
             target=cmd_follow, args=(args, stop_ev, controller),
             name="follow-usb", daemon=True,
@@ -908,6 +937,18 @@ def main():
     if args.cmd == "edge":
         return _cmd_edge(args)
 
+    if args.cmd == "tray":
+        import autostart
+        if not autostart.acquire_single_instance():
+            out("LogiFollow 가 이미 실행 중입니다. 트레이 아이콘을 확인하세요.")
+            return 0
+        if autostart.is_supported():
+            try:
+                if autostart.refresh_path():
+                    out("자동 실행 경로를 현재 위치로 갱신했습니다.")
+            except OSError as e:
+                out("자동 실행 경로 확인 실패(계속 진행): %s" % e)
+
     has_usb = _has_usb_receiver()
     has_ble = False
     ble_transport = None
@@ -927,7 +968,8 @@ def main():
         store = edge_config.ConfigStore(args.config)
         controller = edge_watcher.SwitchController(store, out, dry_run=args.dry_run)
         stop_ev = threading.Event()
-        threads = _start_follow_workers(args, has_usb, has_ble, ble_transport, stop_ev, controller)
+        threads = _start_follow_workers(args, has_usb, has_ble, ble_transport, stop_ev, controller,
+                                        wait_usb=(sys.platform == "win32"))
         watcher = edge_watcher.create_edge_watcher(store.get_edge, controller.trigger_edge, out)
         if watcher:
             watcher.start()

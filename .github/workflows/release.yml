@@ -50,6 +50,7 @@ jobs:
             --hidden-import edge_config `
             --hidden-import edge_watcher `
             --hidden-import tray_ui `
+            --hidden-import autostart `
             --collect-binaries hid `
             logifollow_app.py
       - uses: actions/upload-artifact@v4
