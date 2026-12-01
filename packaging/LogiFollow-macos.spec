@@ -68,8 +68,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "LogiFollow",
         "CFBundleDisplayName": "LogiFollow",
-        "CFBundleShortVersionString": "0.4.0",
-        "CFBundleVersion": "4",
+        "CFBundleShortVersionString": "0.5.0",
+        "CFBundleVersion": "5",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSBluetoothAlwaysUsageDescription": "로지텍 키보드와 마우스의 블루투스(BLE++) 채널 전환을 위해 블루투스 권한이 필요합니다.",
